@@ -79,10 +79,12 @@ async function niv(book: string, chapter: number, v1: number, v2: number): Promi
   return { text: String(data.content).trim(), copyright: String(data.copyright ?? "NIV® © Biblica, Inc.") };
 }
 
-/** One chapter-bounded passage. Apocrypha always comes from our public-domain WEB text. */
+const hasKey = (t: Translation) => (t === "esv" ? !!process.env.ESV_API_KEY : !!(process.env.BIBLE_API_KEY && process.env.NIV_BIBLE_ID));
+
+/** One chapter-bounded passage. Apocrypha, and any translation without a configured key, come from our public-domain WEB text. */
 export async function getPassage(t: Translation, start: number, end: number): Promise<Passage> {
   const { book, chapter, v1, v2 } = checkRange(start, end);
-  if (book.section === "AP") {
+  if (book.section === "AP" || !hasKey(t)) {
     const texts = await webText(Array.from({ length: end - start + 1 }, (_, i) => start + i));
     const body = [...texts.entries()].sort((a, b) => a[0] - b[0])
       .map(([id, s]) => `[${splitOsis(ix.meta.verses[id]).verse}] ${s}`).join(" ");
