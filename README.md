@@ -1,36 +1,43 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Bible Scholar Bot
 
-## Getting Started
+A mobile-first study workspace over a graph of 344,556 cross-references (OpenBible.info) across the Old Testament, the Apocrypha/Deuterocanon and the New Testament. The app contains no AI and holds no AI keys: "Ask Claude" opens claude.ai with a study prompt filled in, and users send it from their own Claude account.
 
-First, run the development server:
+- **Macro view**: every cross-reference as an arc over the canon, drawn in one instanced WebGL2 call. A log slider goes from the 1,000 strongest links to all of them.
+- **Micro view**: radial 1-hop/2-hop ego network. Tap a node to select a link.
+- **Ask Claude**: builds a prompt from the selected verse or link plus its strongest cross-references (references only, no licensed text) and opens `claude.ai/new?q=…`, or copies it.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+## Layout
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+| Path | What |
+|---|---|
+| `supabase/migrations/0001_init.sql` | `verses_metadata`, `cross_references`, composite indexes |
+| `etl/ingest.py` | Downloads WEB + OpenBible, builds `public/graph/{meta.json,edges.bin}`, optional one-time embedding pass to find Apocrypha links, loads Postgres |
+| `app/api/passage` | ESV/NIV proxy, the only API route: origin check, guest session, rate limits, 1-hour Redis cache, whole chapters only |
+| `lib/askClaude.ts` | Prompt builder for the Ask Claude button |
+| `components/` | `ArcCanvas` (WebGL2), `EgoCanvas` (Canvas 2D), `AskClaude`, `Reader`, `Workspace` (split pane / bottom sheet) |
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Setup
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+1. `cp .env.example .env.local` and fill it in. Get the keys from: Supabase project, Upstash Redis, [ESV API](https://api.esv.org), [API.Bible](https://scripture.api.bible) (set `NIV_BIBLE_ID` to the NIV id your key is licensed for). [Voyage AI](https://voyageai.com) is optional and used only once by the ETL.
+2. In Supabase: run `supabase/migrations/0001_init.sql`, then enable **Anonymous sign-ins** (Auth settings). Turn on CAPTCHA for anonymous sign-ins before going public.
+3. Build data: `uv run etl/ingest.py --load` (needs `DATABASE_URL`). Add `--embed` (needs `VOYAGE_API_KEY`, a few cents, run once) to also link Apocrypha verses to their closest canonical verses. Without flags it only regenerates the graph assets.
+4. `npm install && npm run dev`
 
-## Learn More
+Tests: `npm test` (graph, reference parsing, Ask Claude prompt, client IP keying) and `cd etl && uv run --with pytest --with numpy --with httpx pytest -q`.
 
-To learn more about Next.js, take a look at the following resources:
+## Before public launch
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+- [ ] Commercial/public licences confirmed with **Crossway (ESV)** and **Biblica (NIV via API.Bible)**. The free ESV API is non-commercial and requires the copyright notice we render.
+- [ ] API.Bible usage reporting (FUMS) wired in, if your API.Bible agreement requires it. Not implemented.
+- [ ] Supabase CAPTCHA on anonymous sign-ins; `ALLOWED_ORIGINS` set to the production domain.
+- [ ] Sentry for errors (optional, not implemented).
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Data and licences
 
-## Deploy on Vercel
+- Cross-references: OpenBible.info, CC-BY (attribution shown in the panel header).
+- WEB (incl. deuterocanon): public domain, from eBible.org. "World English Bible" is a trademark of eBible.org.
+- ESV/NIV text is never stored in Postgres or embeddings; it is cached in Redis for at most 1 hour and served `private, no-store`.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Licence
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Code: MIT (see `LICENSE`). Data keeps its own terms: WEB text is public domain; cross-references in `public/graph/` are from OpenBible.info under CC-BY. ESV and NIV text is not in this repository and is subject to Crossway/Biblica terms.
